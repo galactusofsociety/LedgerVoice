@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ledger — Voice Budget Tracker</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink: { 950: '#0E1014', 900: '#14171C', 800: '#1B1F26', 700: '#262B33', 600: '#3A414C', 500: '#5B6472', 400: '#8A93A1', 300: '#B7BFC9', 100: '#EDEFF2' },
+          amber: { DEFAULT: '#E8A33D', soft: '#F2C780', dim: '#8A6326' },
+          mint: '#5FBF99', coral: '#E2685A'
+        },
+        fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] }
+      }
+    }
+  };
+</script>
+<style>
+  body { background-color: #0E1014; }
+  .bg-grain { background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.025) 1px, transparent 0); background-size: 24px 24px; }
+  .mic-ring { box-shadow: 0 0 0 0 rgba(232, 163, 61, 0.45); }
+  .mic-ring.recording { animation: pulse-ring 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+  @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(232, 163, 61, 0.45); } 70% { box-shadow: 0 0 0 18px rgba(232, 163, 61, 0); } 100% { box-shadow: 0 0 0 0 rgba(232, 163, 61, 0); } }
+  .bar { transform-origin: bottom; transition: transform 0.1s ease; }
+  @keyframes slide-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .card-enter { animation: slide-in 0.35s ease-out; }
+</style>
+</head>
+<body class="bg-ink-950 bg-grain text-ink-100 font-sans min-h-screen antialiased">
+
+  <header class="border-b border-ink-700/60 sticky top-0 z-30 bg-ink-950/85 backdrop-blur">
+    <div class="max-w-6xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" class="text-amber"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span class="font-semibold tracking-tight text-[15px]">Ledger</span>
+        <span class="text-ink-500 text-[15px] font-light">/ voice budget</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="connection-dot" class="w-1.5 h-1.5 rounded-full bg-ink-500"></span>
+        <span id="connection-label" class="text-xs text-ink-400 font-mono">checking connection…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-5 sm:px-8 py-10">
+    <section class="grid lg:grid-cols-[340px_1fr] gap-6 mb-10">
+      
+      <div class="bg-ink-900 border border-ink-700/60 rounded-2xl p-7 flex flex-col items-center justify-center gap-5 relative overflow-hidden">
+        <button id="record-btn" class="relative z-10 w-20 h-20 rounded-full bg-ink-800 border border-ink-600 flex items-center justify-center mic-ring transition-colors hover:border-amber/50">
+          <svg id="mic-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" class="text-amber">
+            <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div class="z-10 text-center">
+          <p id="status-label" class="text-sm font-medium text-ink-200">Tap to log a transaction</p>
+          <p id="status-sub" class="text-xs text-ink-500 mt-1 font-mono">e.g., "15 dollars at Starbucks for coffee"</p>
+        </div>
+        <div id="waveform" class="z-10 flex items-end gap-[3px] h-10 w-full justify-center"></div>
+      </div>
+
+      <div class="grid sm:grid-cols-3 gap-4">
+        <div class="bg-ink-900 border border-ink-700/60 rounded-2xl p-5 flex flex-col justify-between">
+          <span class="text-xs text-ink-500 font-mono uppercase">Logged Expenses</span>
+          <span id="stat-total" class="text-3xl font-mono font-semibold mt-3 text-ink-100">$0.00</span>
+          <span class="text-xs text-ink-500 mt-1" id="stat-count">0 entries cached</span>
+        </div>
+        <div class="bg-ink-900 border border-ink-700/60 rounded-2xl p-5 flex flex-col justify-between">
+          <span class="text-xs text-ink-500 font-mono uppercase">Top Category</span>
+          <span id="stat-top-category" class="text-2xl font-semibold mt-3 capitalize">—</span>
+          <span class="text-xs text-ink-500 mt-1" id="stat-top-category-sub">no allocation yet</span>
+        </div>
+        <div class="bg-ink-900 border border-ink-700/60 rounded-2xl p-5 flex flex-col justify-between">
+          <span class="text-xs text-ink-500 font-mono uppercase">Avg. Confidence</span>
+          <span id="stat-confidence" class="text-3xl font-mono font-semibold mt-3 text-ink-100">—</span>
+          <span class="text-xs text-ink-500 mt-1">classification security</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="error-banner" class="hidden mb-6 rounded-xl border border-coral/30 bg-coral/10 px-4 py-3 text-sm text-coral flex items-start gap-2.5">
+      <span id="error-text">An internal calculation fault occurred.</span>
+    </div>
+
+    <section>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-ink-300 uppercase tracking-wide">Synced MongoDB Entries</h2>
+        <div class="flex items-center gap-1.5 text-xs text-ink-500 font-mono"><span id="entry-count">0</span> entries</div>
+      </div>
+      <div id="empty-state" class="border border-dashed border-ink-700 rounded-2xl py-16 px-6 text-center">
+        <p class="text-ink-400 text-sm">No synchronized history records discovered.</p>
+      </div>
+      <div id="transactions-list" class="flex flex-col gap-2.5"></div>
+    </section>
+  </main>
+
+  <script>
+    const recordBtn = document.getElementById('record-btn');
+    const micIcon = document.getElementById('mic-icon');
+    const statusLabel = document.getElementById('status-label');
+    const statusSub = document.getElementById('status-sub');
+    const waveformContainer = document.getElementById('waveform');
+    const connectionDot = document.getElementById('connection-dot');
+    const connectionLabel = document.getElementById('connection-label');
+    const errorBanner = document.getElementById('error-banner');
+    const errorText = document.getElementById('error-text');
+    const emptyState = document.getElementById('empty-state');
+    const transactionsList = document.getElementById('transactions-list');
+    
+    const statTotal = document.getElementById('stat-total');
+    const statCount = document.getElementById('stat-count');
+    const statTopCategory = document.getElementById('stat-top-category');
+    const statTopCategorySub = document.getElementById('stat-top-category-sub');
+    const statConfidence = document.getElementById('stat-confidence');
+    const entryCountLabel = document.getElementById('entry-count');
+
+    let isRecording = false;
+    let visualEqualizerInterval = null;
+    let transactionsData = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+        buildWaveformBars();
+        pingServerStatus();
+        fetchDatabaseHistory();
+    });
+
+    function buildWaveformBars() {
+        waveformContainer.innerHTML = '';
+        for (let i = 0; i < 16; i++) {
+            const bar = document.createElement('div');
+            bar.className = 'bar w-[4px] bg-ink-700 rounded-t-sm h-1';
+            waveformContainer.appendChild(bar);
+        }
+    }
+
+    async function pingServerStatus() {
+        try {
+            const res = await fetch('/api/status');
+            if (res.ok) {
+                connectionDot.className = 'w-1.5 h-1.5 rounded-full bg-mint';
+                connectionLabel.textContent = 'ONLINE (LOCAL SERVER & MONGO CONNECTED)';
+                connectionLabel.className = 'text-xs text-mint font-mono';
+            }
+        } catch {
+            connectionDot.className = 'w-1.5 h-1.5 rounded-full bg-coral';
+            connectionLabel.textContent = 'OFFLINE (FLASK DAEMON DISCONNECTED)';
+            connectionLabel.className = 'text-xs text-coral font-mono';
+        }
+    }
+
+    async function fetchDatabaseHistory() {
+        try {
+            const res = await fetch('/api/history');
+            if (res.ok) {
+                transactionsData = await res.json();
+                renderTransactionsUI();
+            }
+        } catch (err) {
+            console.error("Failed syncing cloud database records fetch history:", err);
+        }
+    }
+
+    recordBtn.addEventListener('click', async () => {
+        errorBanner.classList.add('hidden');
+        if (!isRecording) {
+            // Trigger Flask to capture local microphone stream
+            try {
+                const res = await fetch('/api/start-record', { method: 'POST' });
+                if (!res.ok) throw new Error("Could not initialize local audio hardware device context.");
+                
+                isRecording = true;
+                recordBtn.classList.add('recording', 'border-amber');
+                micIcon.className = 'text-coral';
+                statusLabel.textContent = 'Listening to transaction statement...';
+                statusLabel.className = 'text-sm font-medium text-amber';
+                statusSub.textContent = 'Press the mic button again to finalize entry logic tracking';
+                
+                startSimulatedEqualizer();
+            } catch (e) {
+                showError(e.message);
+            }
+        } else {
+            // Signal stop and wait for CPU analytical processing
+            try {
+                isRecording = false;
+                recordBtn.classList.remove('recording', 'border-amber');
+                micIcon.className = 'text-amber';
+                statusLabel.textContent = 'Running local AI calculations...';
+                statusLabel.className = 'text-sm font-medium text-ink-300';
+                statusSub.textContent = 'Transcribing and committing items to cloud MongoDB layer.';
+                
+                stopSimulatedEqualizer();
+                
+                const res = await fetch('/api/stop-record', { method: 'POST' });
+                const data = await res.json();
+                
+                if (!res.ok) throw new Error(data.error || "Processing failed");
+                
+                if (data.new_records && data.new_records.length > 0) {
+                    transactionsData = [...data.new_records, ...transactionsData];
+                    renderTransactionsUI();
+                    statusLabel.textContent = 'Transaction logged successfully';
+                    statusLabel.className = 'text-sm font-medium text-mint';
+                } else {
+                    statusLabel.textContent = 'No transactions captured';
+                    statusLabel.className = 'text-sm font-medium text-amber';
+                }
+                statusSub.textContent = `Extracted transcript: "${data.transcription || 'Empty'}"`;
+            } catch (e) {
+                showError(e.message);
+                statusLabel.textContent = 'Calculation Sequence Aborted';
+                statusLabel.className = 'text-sm font-medium text-coral';
+            }
+        }
+    });
+
+    function startSimulatedEqualizer() {
+        const bars = waveformContainer.querySelectorAll('.bar');
+        visualEqualizerInterval = setInterval(() => {
+            bars.forEach(bar => {
+                const randomScale = 1 + Math.random() * 3.5;
+                bar.style.transform = `scaleY(${randomScale})`;
+                bar.className = 'bar w-[4px] bg-amber rounded-t-sm h-1';
+            });
+        }, 100);
+    }
+
+    function stopSimulatedEqualizer() {
+        clearInterval(visualEqualizerInterval);
+        const bars = waveformContainer.querySelectorAll('.bar');
+        bars.forEach(bar => {
+            bar.style.transform = 'scaleY(1)';
+            bar.className = 'bar w-[4px] bg-ink-700 rounded-t-sm h-1';
+        });
+    }
+
+    function renderTransactionsUI() {
+        transactionsList.innerHTML = '';
+        if (transactionsData.length === 0) {
+            emptyState.classList.remove('hidden');
+            entryCountLabel.textContent = '0';
+            updateMetricsDashboard();
+            return;
+        }
+        emptyState.classList.add('hidden');
+        entryCountLabel.textContent = transactionsData.length.toString();
+
+        transactionsData.forEach(entry => {
+            const card = document.createElement('div');
+            card.className = 'bg-ink-900 border border-ink-700/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 card-enter transition-all hover:border-ink-600';
+            const certColor = entry.confidence > 0.85 ? 'text-mint' : entry.confidence > 0.60 ? 'text-amber' : 'text-coral';
+            
+            card.innerHTML = `
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2.5">
+                        <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold tracking-wider uppercase bg-ink-800 border border-ink-700 text-ink-300">${entry.category}</span>
+                        <span class="text-xs text-ink-500 font-mono">Certainty: <span class="${certColor}">${(entry.confidence * 100).toFixed(0)}%</span></span>
+                    </div>
+                    <h3 class="text-sm font-bold text-ink-100 mt-1.5">🏪 ${entry.vendor}</h3>
+                    <p class="text-xs italic text-ink-400 font-mono tracking-tight">"${entry.transcription}"</p>
+                </div>
+                <div class="flex items-center sm:flex-col sm:items-end justify-between sm:justify-center border-t sm:border-t-0 border-ink-800/60 pt-2 sm:pt-0">
+                    <span class="text-xl font-mono font-bold text-amber">$${parseFloat(entry.amount).toFixed(2)}</span>
+                    <span class="text-[10px] text-ink-500 font-mono mt-0.5">Synced</span>
+                </div>
+            `;
+            transactionsList.appendChild(card);
+        });
+        updateMetricsDashboard();
+    }
+
+    function updateMetricsDashboard() {
+        if (transactionsData.length === 0) {
+            statTotal.textContent = '$0.00';
+            statCount.textContent = '0 transactions';
+            statTopCategory.textContent = '—';
+            statTopCategorySub.textContent = 'no data sync';
+            statConfidence.textContent = '—';
+            return;
+        }
+        const total = transactionsData.reduce((acc, entry) => acc + parseFloat(entry.amount), 0);
+        statTotal.textContent = `$${total.toFixed(2)}`;
+        statCount.textContent = `${transactionsData.length} records active`;
+
+        const categories = {};
+        transactionsData.forEach(e => { categories[e.category] = (categories[e.category] || 0) + parseFloat(e.amount); });
+        
+        let topCat = '—', maxAlloc = 0;
+        for (const [k, v] of Object.entries(categories)) {
+            if (v > maxAlloc) { maxAlloc = v; topCat = k; }
+        }
+        statTopCategory.textContent = topCat;
+        statTopCategorySub.textContent = `$${maxAlloc.toFixed(2)} spend allocation`;
+
+        const confSum = transactionsData.reduce((acc, entry) => acc + entry.confidence, 0);
+        statConfidence.textContent = `${((confSum / transactionsData.length) * 100).toFixed(0)}%`;
+    }
+
+    function showError(msg) {
+        errorText.textContent = msg;
+        errorBanner.classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
