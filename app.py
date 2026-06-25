@@ -2,14 +2,17 @@ import threading
 import datetime
 from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
+from pkg_resources import require
 from pymongo import MongoClient
 import nlp_engine
 
 app = Flask(__name__)
 CORS(app)
 
+require('dotenv').config()  # Load environment variables from .env file
+
 # --- HARDENED MONGODB INITIALIZATION ---
-#MONGO_URI = "mongodb+srv://galactusofsociety:Piyush786@cluster0.auynga1.mongodb.net/?appName=Cluster0"
+#MONGO_URI = process.env.MONGO_URI  
 MONGO_URI = "YOUR_MONGODB_ATLAS"
 use_local_fallback = False
 collection = None
